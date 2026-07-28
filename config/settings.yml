@@ -151,6 +151,41 @@ caption_default:
   # Language should be 3 letter ISO 639-2 code
   language: 'eng'
   name: 'English'
+transcription:
+  # Feature flag: when false, the enqueue controller actions and the
+  # "Transcribe" / "Transcribe All Sections" buttons are disabled. Existing
+  # TranscriptionRequests and the dashboard remain visible either way.
+  enabled: false
+  default_provider: aws_transcribe
+  aws:
+    # S3 bucket AWS Transcribe writes job output to. Required to use the aws_transcribe provider.
+    output_bucket:
+    # Optional S3 key prefix (within output_bucket) to segment Transcribe's
+    # job output (transcript JSON + VTT) from other content in the same
+    # bucket, e.g. if reusing the bucket already configured for
+    # SupplementalFile storage (see config/storage.yml). Leave blank to let
+    # Transcribe write to the bucket root. A trailing slash is added
+    # automatically if omitted.
+    output_prefix:
+    # Prefix for Transcribe job names ("<job_name_prefix>-<master_file_id>-<random>")
+    # and custom vocabulary names ("<job_name_prefix>-vocab-<collection_id>").
+    # Lets an IAM policy's Resource pattern (transcription-job/<prefix>-*,
+    # vocabulary/<prefix>-vocab-*) scope one environment's role to only the
+    # resources it creates, e.g. when sandbox/test/qa share one AWS account.
+    # Defaults to "avalon".
+    job_name_prefix: avalon
+    diarization:
+      # Ask AWS Transcribe to label distinct speakers in the transcript/VTT.
+      enabled: false
+      # Upper bound on distinct speakers Transcribe should try to identify.
+      # Required by the AWS API when diarization is enabled (2-30).
+      max_speakers: 10
+  review:
+    # Optional: require human approval (via the /transcription_reviews
+    # dashboard) before machine-generated captions/transcripts go live —
+    # see umd_docs/TranscriptionAwsSetup.md "Human review workflow".
+    # Overridable per Admin::Collection.
+    enabled: false
 recaptcha:
   site_key: # Setting a site_key will enable recaptcha on the comments form
   secret_key: # Required along with site_key

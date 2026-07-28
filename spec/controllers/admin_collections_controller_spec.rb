@@ -701,6 +701,105 @@ describe Admin::CollectionsController, type: :controller do
           end
         end
       end
+
+      context "diarization functionality" do
+        context "diarization disabled for application" do
+          before { allow(Settings.transcription.aws.diarization).to receive(:enabled).and_return(false) }
+          it "enables diarization for collection" do
+            put 'update', params: { id: collection.id, save_field: "diarization", diarization: 1 }
+            collection.reload
+            expect(collection.diarization_enabled).to be true
+            expect(flash[:error]).not_to be_present
+          end
+        end
+        context "diarization enabled for application" do
+          before { allow(Settings.transcription.aws.diarization).to receive(:enabled).and_return(true) }
+          it "disables diarization for collection" do
+            put 'update', params: { id: collection.id, save_field: "diarization" }
+            collection.reload
+            expect(collection.diarization_enabled).to be false
+          end
+        end
+      end
+
+      context "transcription vocabulary functionality" do
+        it "creates a custom transcription vocabulary and enqueues a sync job" do
+          expect do
+            put 'update', params: { id: collection.id, save_field: "vocabulary", vocabulary_phrases: "Archelon\nfoobar" }
+          end.to have_enqueued_job(TranscriptionVocabularyJobs::SyncVocabularyJob)
+
+          vocabulary = TranscriptionVocabulary.find_by(collection_id: collection.id)
+          expect(vocabulary.phrase_list).to eq(["Archelon", "foobar"])
+          expect(vocabulary.state).to eq("pending")
+        end
+
+        it "re-syncs an existing custom transcription vocabulary when the phrase list changes" do
+          vocabulary = TranscriptionVocabulary.create!(collection_id: collection.id, phrases: "old", language: "eng", state: "ready")
+
+          expect do
+            put 'update', params: { id: collection.id, save_field: "vocabulary", vocabulary_phrases: "new phrase" }
+          end.to have_enqueued_job(TranscriptionVocabularyJobs::SyncVocabularyJob).with(vocabulary.id)
+
+          vocabulary.reload
+          expect(vocabulary.phrase_list).to eq(["new phrase"])
+          expect(vocabulary.state).to eq("pending")
+        end
+
+        it "clears a custom transcription vocabulary, enqueueing its deletion" do
+          vocabulary = TranscriptionVocabulary.create!(collection_id: collection.id, phrases: "Archelon", language: "eng")
+
+          expect do
+            put 'update', params: { id: collection.id, save_field: "vocabulary", vocabulary_phrases: "" }
+          end.to have_enqueued_job(TranscriptionVocabularyJobs::DeleteVocabularyJob).with(vocabulary.id)
+        end
+
+        it "does nothing when clearing a vocabulary that doesn't exist" do
+          expect(TranscriptionVocabularyJobs::DeleteVocabularyJob).not_to receive(:perform_later)
+          put 'update', params: { id: collection.id, save_field: "vocabulary", vocabulary_phrases: "" }
+        end
+      end
+
+      context "human review functionality" do
+        context "review disabled for application" do
+          before { allow(Settings.transcription.review).to receive(:enabled).and_return(false) }
+          it "enables review for collection" do
+            put 'update', params: { id: collection.id, save_field: "review_required", review_required: 1 }
+            collection.reload
+            expect(collection.review_required).to be true
+            expect(flash[:error]).not_to be_present
+          end
+        end
+        context "review enabled for application" do
+          before { allow(Settings.transcription.review).to receive(:enabled).and_return(true) }
+          it "disables review for collection" do
+            put 'update', params: { id: collection.id, save_field: "review_required" }
+            collection.reload
+            expect(collection.review_required).to be false
+          end
+        end
+      end
+    end
+
+    context "changing diarization max speakers" do
+      before do
+        allow(Settings.transcription).to receive(:enabled).and_return(true)
+        collection.diarization_enabled = true
+        collection.save!
+      end
+
+      it "sets a custom max_speakers value" do
+        expect { put 'update', params: { id: collection.id, save_field: "diarization_max_speakers", max_speakers: 4 } }.to change { collection.reload.diarization_max_speakers }.to(4)
+        expect(flash[:error]).not_to be_present
+      end
+
+      it "returns an error and leaves the value unchanged if out of AWS's 2-30 range" do
+        expect { put 'update', params: { id: collection.id, save_field: "diarization_max_speakers", max_speakers: 1 } }.not_to change { collection.reload.diarization_max_speakers }
+        expect(response).to redirect_to(admin_collection_path(collection))
+        expect(flash[:error]).to eq("Max speakers must be between 2 and 30.")
+
+        expect { put 'update', params: { id: collection.id, save_field: "diarization_max_speakers", max_speakers: 31 } }.not_to change { collection.reload.diarization_max_speakers }
+        expect(flash[:error]).to eq("Max speakers must be between 2 and 30.")
+      end
     end
 
     context "changing lending period" do

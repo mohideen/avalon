@@ -21,6 +21,8 @@ class Ability
                          :playlist_item_permissions,
                          :marker_permissions,
                          :encode_dashboard_permissions,
+                         :transcription_dashboard_permissions,
+                         :transcription_review_permissions,
                          :timeline_permissions,
                          :checkout_permissions,
                          :administrative_permissions,
@@ -45,6 +47,22 @@ class Ability
 
   def encode_dashboard_permissions
     can :read, :encode_dashboard if is_administrator?
+  end
+
+  # Coarse "is this dashboard even worth showing" gates — administrators see
+  # everything; any other collection member (manager/editor/depositor) can
+  # load the page, but TranscriptionRequestsController/TranscriptionReviewsController
+  # filter rows and gate mutating actions with the real, item-scoped
+  # `can? :edit, media_object` check, which is the actual manager-or-editor
+  # (not depositor) boundary. No `collection_editors_ssim` Solr field exists
+  # to query "editor of any collection" more precisely than that.
+  def transcription_dashboard_permissions
+    can :read, :transcription_dashboard if is_administrator? || is_member_of_any_collection?
+  end
+
+  def transcription_review_permissions
+    can :read, :transcription_review_dashboard if is_administrator? || is_member_of_any_collection?
+    can :manage, :transcription_review if is_administrator? || is_member_of_any_collection?
   end
 
   # UMD Customization

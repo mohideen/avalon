@@ -26,6 +26,29 @@ Rails.application.routes.draw do
     end
   end
 
+  resources :transcription_requests, only: [:show, :index, :create] do
+    collection do
+      post :paged_index
+      post :progress
+      post :create_for_media_object
+    end
+    member do
+      post :retry
+      post :cancel
+    end
+  end
+
+  resources :transcription_reviews, only: [:index, :edit] do
+    collection do
+      post :paged_index
+    end
+    member do
+      post :approve
+      post :reject
+      post :update_text
+    end
+  end
+
   resources :checkouts, only: [:index, :create, :show, :update, :destroy], :constraints => lambda { |request| Avalon::Configuration.controlled_digital_lending_enabled? } do
     collection do
       patch :return_all
@@ -164,6 +187,10 @@ Rails.application.routes.draw do
 
     # Supplemental Files
     resources :supplemental_files, except: [:new, :index, :edit] do
+      member do
+        get 'edit_text'
+        post 'update_text'
+      end
       get :index, constraints: { format: 'json' }, on: :collection
     end
   end
@@ -202,6 +229,8 @@ Rails.application.routes.draw do
         get 'captions'
         get 'transcripts', :to => redirect('/master_files/%{master_file_id}/supplemental_files/%{id}')
         get 'descriptions', :to => redirect('master_files/%{master_file_id}/supplemental_files/%{id}')
+        get 'edit_text'
+        post 'update_text'
       end
       get :index, constraints: { format: 'json' }, on: :collection
     end

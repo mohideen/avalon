@@ -424,6 +424,8 @@ class Admin::CollectionsController < ApplicationController
     update_access_settings(collection, params)
 
     update_default_lending_period(collection, params) if collection.cdl_enabled?
+    update_diarization_max_speakers(collection, params) if collection.diarization_enabled?
+    update_transcription_vocabulary(collection, params)
   end
 
   def update_access_settings(collection, params)
@@ -435,6 +437,49 @@ class Admin::CollectionsController < ApplicationController
     end
     if params[:save_field] == "cdl"
       collection.cdl_enabled = params[:cdl] == "1"
+    end
+    if params[:save_field] == "diarization"
+      collection.diarization_enabled = params[:diarization] == "1"
+    end
+    if params[:save_field] == "review_required"
+      collection.review_required = params[:review_required] == "1"
+    end
+  end
+
+  def update_diarization_max_speakers(collection, params)
+    return unless params[:save_field] == "diarization_max_speakers"
+    return if params[:max_speakers].blank?
+
+    max_speakers = params[:max_speakers].to_i
+    if max_speakers.between?(2, 30)
+      collection.diarization_max_speakers = max_speakers
+    else
+      flash[:error] = "Max speakers must be between 2 and 30."
+    end
+  end
+
+  # Saving a non-blank word list (re-)syncs Avalon's managed AWS Transcribe
+  # custom vocabulary for this collection; saving a blank one deletes it
+  # (both the local TranscriptionVocabulary record and its AWS counterpart).
+  def update_transcription_vocabulary(collection, params)
+    return unless params[:save_field] == "vocabulary"
+
+    phrases = params[:vocabulary_phrases].to_s
+    vocabulary = TranscriptionVocabulary.find_by(collection_id: collection.id)
+
+    if phrases.blank?
+      TranscriptionVocabularyJobs::DeleteVocabularyJob.perform_later(vocabulary.id) if vocabulary
+      return
+    end
+
+    vocabulary ||= TranscriptionVocabulary.new(collection_id: collection.id)
+    vocabulary.phrases = phrases
+    vocabulary.state = 'pending'
+
+    if vocabulary.save
+      TranscriptionVocabularyJobs::SyncVocabularyJob.perform_later(vocabulary.id)
+    else
+      flash[:error] = vocabulary.errors.full_messages.to_sentence
     end
   end
 
